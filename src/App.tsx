@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Component, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { Sidebar, type TabId } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { DashboardTab } from './components/dashboard/DashboardTab';
@@ -25,6 +25,39 @@ import type {
   BackupRecord,
   AdapterDriverState,
 } from './types';
+
+class TabErrorBoundary extends Component<
+  { children: ReactNode; onReset?: () => void },
+  { hasError: boolean; errorMsg: string }
+> {
+  constructor(props: { children: ReactNode; onReset?: () => void }) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, errorMsg: error?.message || 'Unexpected rendering error' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="glass-panel rounded-2xl p-6 border border-neon-red/40 space-y-3 text-sm">
+          <div className="font-bold text-neon-red">Panel Recoverable Error</div>
+          <p className="text-slate-300 text-xs font-mono">{this.state.errorMsg}</p>
+          <button
+            onClick={() => {
+              this.setState({ hasError: false, errorMsg: '' });
+              this.props.onReset?.();
+            }}
+            className="px-4 py-2 rounded-xl bg-neon-blue text-charcoal-950 font-bold text-xs"
+          >
+            Reload View
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function App() {
   const [currentTab, setCurrentTab] = useState<TabId>('dashboard');
@@ -85,7 +118,7 @@ export function App() {
       if (wifi) setWifiDetails(wifi);
 
       const driver = await IPC.getAdapterDriverState();
-      if (driver) setAdapterDriverState(driver);
+      if (driver && Array.isArray(driver.properties)) setAdapterDriverState(driver);
 
       const steam = await IPC.detectSteam();
       if (steam) setSteamInfo(steam);
@@ -196,8 +229,8 @@ export function App() {
         IPC.getOptimizationHistory(),
       ]);
       if (wifi) setWifiDetails(wifi);
-      if (driver) setAdapterDriverState(driver);
-      if (hist) setHistory(hist);
+      if (driver && Array.isArray(driver.properties)) setAdapterDriverState(driver);
+      if (Array.isArray(hist)) setHistory(hist);
       return res;
     } finally {
       setIsOptimizing(false);
@@ -212,8 +245,8 @@ export function App() {
         IPC.getAdapterDriverState(adapterName),
         IPC.getOptimizationHistory(),
       ]);
-      if (driver) setAdapterDriverState(driver);
-      if (hist) setHistory(hist);
+      if (driver && Array.isArray(driver.properties)) setAdapterDriverState(driver);
+      if (Array.isArray(hist)) setHistory(hist);
       return res;
     } finally {
       setIsOptimizing(false);
@@ -228,8 +261,8 @@ export function App() {
         IPC.getAdapterDriverState(adapterName),
         IPC.getOptimizationHistory(),
       ]);
-      if (driver) setAdapterDriverState(driver);
-      if (hist) setHistory(hist);
+      if (driver && Array.isArray(driver.properties)) setAdapterDriverState(driver);
+      if (Array.isArray(hist)) setHistory(hist);
       return res;
     } finally {
       setIsOptimizing(false);
@@ -330,8 +363,9 @@ export function App() {
           onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         />
 
-        {/* Dynamic Tab Body with Scroll */}
+        {/* Dynamic Tab Body with Scroll & ErrorBoundary */}
         <main className="flex-1 overflow-y-auto px-6 py-6">
+          <TabErrorBoundary key={currentTab} onReset={loadInitialData}>
           {currentTab === 'dashboard' && (
             <DashboardTab
               systemSpecs={systemSpecs}
@@ -446,6 +480,7 @@ export function App() {
               onSetRefreshRate={setRefreshRate}
             />
           )}
+          </TabErrorBoundary>
         </main>
       </div>
     </div>

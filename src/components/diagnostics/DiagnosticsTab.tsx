@@ -103,7 +103,7 @@ export const DiagnosticsTab: React.FC<DiagnosticsTabProps> = ({
 
       {/* Diagnostics Test Results Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {diagnostics.map((test) => {
+        {(Array.isArray(diagnostics) ? diagnostics : []).map((test) => {
           const isPassed = test.status === 'passed';
           const isWarning = test.status === 'warning';
 

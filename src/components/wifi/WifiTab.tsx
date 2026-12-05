@@ -209,7 +209,7 @@ export const WifiTab: React.FC<WifiTabProps> = ({
         </div>
       )}
 
-      {batchResults && batchResults.length > 0 && (
+      {Array.isArray(batchResults) && batchResults.length > 0 && (
         <div className="glass-panel rounded-2xl p-5 border border-neon-green/40 space-y-3">
           <div className="font-bold text-sm text-white flex items-center space-x-2">
             <CheckCircle2 className="w-4 h-4 text-neon-green" />
@@ -245,7 +245,7 @@ export const WifiTab: React.FC<WifiTabProps> = ({
           </div>
 
           {/* Windows Power Management Tab Setting: Allow computer to turn off this device */}
-          {driverState && (
+          {driverState && Array.isArray(driverState.properties) && (
             <button
               onClick={handlePowerOffToggle}
               disabled={busy}
@@ -265,9 +265,14 @@ export const WifiTab: React.FC<WifiTabProps> = ({
           )}
         </div>
 
-        {driverState && driverState.properties.length > 0 ? (
+        {driverState && Array.isArray(driverState.properties) && driverState.properties.length > 0 ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
             {driverState.properties.map((prop) => {
+              const validList = Array.isArray(prop.validValues)
+                ? prop.validValues
+                : typeof prop.validValues === 'string' && prop.validValues
+                ? [prop.validValues]
+                : [prop.displayValue];
               const hasRec = Boolean(prop.recommendedValue);
               const isOptimal = hasRec && prop.displayValue === prop.recommendedValue;
               const isRowBusy = updatingKeyword === prop.registryKeyword;
@@ -310,7 +315,7 @@ export const WifiTab: React.FC<WifiTabProps> = ({
                       onChange={(e) => handlePropertyUpdate(prop.registryKeyword, e.target.value)}
                       className="flex-1 bg-charcoal-850 border border-charcoal-700 text-white text-xs font-mono px-3 py-1.5 rounded-lg focus:outline-none focus:border-neon-blue disabled:opacity-50"
                     >
-                      {prop.validValues.map((v) => (
+                      {validList.map((v) => (
                         <option key={v} value={v}>
                           {v}
                         </option>
@@ -333,9 +338,9 @@ export const WifiTab: React.FC<WifiTabProps> = ({
           </div>
         ) : (
           <div className="p-6 rounded-xl bg-charcoal-900/60 border border-charcoal-800 text-xs text-slate-400 text-center">
-            {driverState
+            {driverState && Array.isArray(driverState.properties)
               ? 'No configurable advanced driver properties reported by this network adapter.'
-              : 'Connecting to Windows adapter driver interface...'}
+              : 'Connecting to v2.0.0 Windows adapter driver interface... (If you launched an older background instance, run the latest NetBoostPro.exe)'}
           </div>
         )}
       </div>

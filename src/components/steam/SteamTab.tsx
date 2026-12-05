@@ -179,7 +179,7 @@ export const SteamTab: React.FC<SteamTabProps> = ({
           </div>
 
           <div className="space-y-3">
-            {steamInfo?.competingProcesses && steamInfo.competingProcesses.length > 0 ? (
+            {steamInfo && Array.isArray(steamInfo.competingProcesses) && steamInfo.competingProcesses.length > 0 ? (
               steamInfo.competingProcesses.map((p) => (
                 <div
                   key={p.pid}
