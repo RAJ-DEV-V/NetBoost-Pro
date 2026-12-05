@@ -73,27 +73,33 @@ async function invokeCommand<T>(cmd: string, args: Record<string, unknown> = {})
       ];
 
   for (const url of candidateUrls) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(args),
-        signal: controller.signal,
-      });
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(args),
+          signal: controller.signal,
+        });
 
-      clearTimeout(timeoutId);
+        clearTimeout(timeoutId);
 
-      if (response.ok) {
-        const data = await response.json();
-        if (data !== null && data !== undefined) {
-          return data as T;
+        if (response.ok) {
+          const data = await response.json();
+          if (data !== null && data !== undefined) {
+            return data as T;
+          }
+        }
+        break;
+      } catch (_e) {
+        if (attempt === 0) {
+          // Brief backoff in case NIC driver reset caused net::ERR_NETWORK_CHANGED
+          await new Promise((r) => setTimeout(r, 600));
         }
       }
-    } catch (_e) {
-      // Continue to next candidate or explicit error/fallback
     }
   }
 

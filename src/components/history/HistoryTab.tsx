@@ -121,7 +121,18 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
                     {record.note || 'Full system state snapshot.'}
                   </div>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1">
-                    <span>DNS: <strong className="text-neon-cyan">{record.dnsServers?.join(', ') || 'DHCP'}</strong></span>
+                    <span>
+                      DNS:{' '}
+                      <strong className="text-neon-cyan">
+                        {Array.isArray(record.dnsServers)
+                          ? record.dnsServers.length > 0
+                            ? record.dnsServers.join(', ')
+                            : 'DHCP'
+                          : typeof record.dnsServers === 'string' && record.dnsServers
+                          ? record.dnsServers
+                          : 'DHCP'}
+                      </strong>
+                    </span>
                     <span>•</span>
                     <span>TCP Auto-Tuning: <strong className="text-neon-blue">{record.tcpAutoTuning}</strong></span>
                     <span>•</span>

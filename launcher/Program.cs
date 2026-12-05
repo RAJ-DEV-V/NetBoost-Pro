@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Reflection;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -172,15 +173,18 @@ namespace NetBoostPro
             {
                 try
                 {
+                    string psCmd = "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like '*desktop-agent*' -or $_.CommandLine -like '*48123*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+                    string b64 = Convert.ToBase64String(Encoding.Unicode.GetBytes(psCmd));
                     ProcessStartInfo killPsi = new ProcessStartInfo
                     {
                         FileName = "powershell.exe",
-                        Arguments = "-NoProfile -WindowStyle Hidden -Command \"Get-CimInstance Win32_Process -Filter \\\"Name='powershell.exe'\\\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*desktop-agent.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"",
+                        Arguments = string.Format("-NoProfile -WindowStyle Hidden -EncodedCommand {0}", b64),
                         CreateNoWindow = true,
                         UseShellExecute = false
                     };
                     Process p = Process.Start(killPsi);
-                    if (p != null) p.WaitForExit(3000);
+                    if (p != null) p.WaitForExit(4000);
+                    Thread.Sleep(400);
                 }
                 catch { }
             }

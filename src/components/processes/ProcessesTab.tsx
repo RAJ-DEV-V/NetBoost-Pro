@@ -195,7 +195,11 @@ export const ProcessesTab: React.FC<ProcessesTabProps> = ({
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-slate-400 max-w-xs truncate text-[11px]">
-                      {p.remoteAddresses.slice(0, 2).join(', ') || 'Local loopback'}
+                      {Array.isArray(p.remoteAddresses) && p.remoteAddresses.length > 0
+                        ? p.remoteAddresses.slice(0, 2).join(', ')
+                        : typeof p.remoteAddresses === 'string' && p.remoteAddresses
+                        ? p.remoteAddresses
+                        : 'Local loopback'}
                     </td>
                     <td className="py-3.5 px-4 text-slate-300 font-semibold">{p.memoryMb} MB</td>
                     <td className="py-3.5 px-4 text-slate-400 text-[11px]">

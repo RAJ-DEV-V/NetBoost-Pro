@@ -226,7 +226,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 IPv4 Address
               </span>
               <span className="font-semibold text-slate-200 mt-1 block">
-                {activeAdapter?.ipAddresses[0] || '172.21.154.25'}
+                {Array.isArray(activeAdapter?.ipAddresses) && activeAdapter.ipAddresses[0]
+                  ? activeAdapter.ipAddresses[0]
+                  : typeof activeAdapter?.ipAddresses === 'string' && activeAdapter.ipAddresses
+                  ? activeAdapter.ipAddresses
+                  : 'DHCP'}
               </span>
             </div>
             <div className="bg-charcoal-850/60 p-3.5 rounded-xl border border-charcoal-800">
@@ -234,7 +238,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 Default Gateway
               </span>
               <span className="font-semibold text-slate-200 mt-1 block">
-                {activeAdapter?.gateway || '172.21.152.1'}
+                {activeAdapter?.gateway || 'Automatic'}
               </span>
             </div>
             <div className="bg-charcoal-850/60 p-3.5 rounded-xl border border-charcoal-800">
@@ -242,7 +246,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 Primary DNS
               </span>
               <span className="font-semibold text-neon-purple mt-1 block">
-                {activeAdapter?.dnsServers[0] || '172.19.2.254'}
+                {Array.isArray(activeAdapter?.dnsServers) && activeAdapter.dnsServers[0]
+                  ? activeAdapter.dnsServers[0]
+                  : typeof activeAdapter?.dnsServers === 'string' && activeAdapter.dnsServers
+                  ? activeAdapter.dnsServers
+                  : 'DHCP'}
               </span>
             </div>
             <div className="bg-charcoal-850/60 p-3.5 rounded-xl border border-charcoal-800">

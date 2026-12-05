@@ -65,7 +65,9 @@ export function App() {
     setIsRefreshing(true);
     try {
       const specs = await IPC.getSystemSpecs();
-      if (specs) setSystemSpecs(specs);
+      if (specs && (specs.agentVersion || !systemSpecs?.agentVersion)) {
+        setSystemSpecs(specs);
+      }
 
       const adaps = await IPC.getNetworkAdapters();
       if (adaps && adaps.length > 0) setAdapters(adaps);
