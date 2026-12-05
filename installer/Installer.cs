@@ -27,7 +27,7 @@ namespace NetBoostProInstaller
 
             Label titleLabel = new Label
             {
-                Text = "Install NetBoost Pro v1.0",
+                Text = "Install NetBoost Pro v2.0",
                 Font = new Font("Segoe UI", 16, FontStyle.Bold),
                 ForeColor = Color.FromArgb(0, 229, 255),
                 Location = new Point(30, 25),
@@ -172,6 +172,8 @@ namespace NetBoostProInstaller
 
                 progressBar.Value = 85;
                 statusLabel.Text = "Creating Desktop and Start Menu shortcuts...";
+
+                try { File.WriteAllText(Path.Combine(targetDir, "version.txt"), "2.0.0"); } catch { }
 
                 CreateShortcut(installedExe, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "NetBoost Pro.lnk"));
                 

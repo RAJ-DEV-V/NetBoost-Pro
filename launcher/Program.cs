@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
+using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -11,30 +12,47 @@ namespace NetBoostPro
 {
     static class Program
     {
+        private const string EXPECTED_VERSION = "2.0.0";
+
         [STAThread]
         static void Main(string[] args)
         {
             string appDir = AppDomain.CurrentDomain.BaseDirectory;
             string scriptPath = Path.Combine(appDir, @"scripts\desktop-agent.ps1");
             string distPath = Path.Combine(appDir, @"dist\index.html");
-
-            // Universal self-contained fallback: If files do not exist beside executable
-            // (e.g. running from a friend's Downloads folder or desktop), deploy to LocalAppData
             string installDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "NetBoostPro");
+            string versionStampFile = Path.Combine(installDir, "version.txt");
 
+            // Self-contained deployment / auto-upgrade if running outside dev repo or version changed
             if (!File.Exists(scriptPath) || !File.Exists(distPath))
             {
+                string installedVer = File.Exists(versionStampFile) ? File.ReadAllText(versionStampFile).Trim() : "";
                 scriptPath = Path.Combine(installDir, @"scripts\desktop-agent.ps1");
                 distPath = Path.Combine(installDir, @"dist\index.html");
 
-                if (!File.Exists(scriptPath) || !File.Exists(distPath))
+                if (!File.Exists(scriptPath) || !File.Exists(distPath) || installedVer != EXPECTED_VERSION)
                 {
                     ExtractEmbeddedPayload(installDir);
+                    try { File.WriteAllText(versionStampFile, EXPECTED_VERSION); } catch { }
                 }
                 appDir = installDir;
             }
 
-            // 1. Ensure backend agent is running
+            // Ensure any older or un-elevated cached agent on port 48123 is replaced by current Admin agent
+            bool amIAdmin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+            string runningSpecs = FetchSpecsJson(48123);
+            if (!string.IsNullOrEmpty(runningSpecs))
+            {
+                bool runningIsCurrent = runningSpecs.Contains(EXPECTED_VERSION);
+                bool runningIsAdmin = runningSpecs.Contains("\"isAdmin\":true") || runningSpecs.Contains("\"isAdmin\": true");
+                if (!runningIsCurrent || (amIAdmin && !runningIsAdmin))
+                {
+                    ShutdownOldAgent(48123);
+                    Thread.Sleep(500);
+                }
+            }
+
+            // 1. Start elevated backend agent if not already running cleanly
             if (!IsBackendRunning(48123))
             {
                 if (File.Exists(scriptPath))
@@ -51,8 +69,8 @@ namespace NetBoostPro
                 }
             }
 
-            // Wait up to 6 seconds for backend to answer
-            for (int i = 0; i < 30; i++)
+            // Wait up to 8 seconds for backend listener
+            for (int i = 0; i < 40; i++)
             {
                 if (IsBackendRunning(48123)) break;
                 Thread.Sleep(200);
@@ -80,7 +98,6 @@ namespace NetBoostPro
             }
             else
             {
-                // Fallback to standard browser launch
                 Process.Start(targetUrl);
             }
         }
@@ -116,6 +133,57 @@ namespace NetBoostPro
                 }
             }
             catch { }
+        }
+
+        static string FetchSpecsJson(int port)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(string.Format("http://127.0.0.1:{0}/api/get_system_specs", port));
+                req.Method = "POST";
+                req.Timeout = 800;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream()))
+                {
+                    return sr.ReadToEnd();
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        static void ShutdownOldAgent(int port)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(string.Format("http://127.0.0.1:{0}/api/shutdown", port));
+                req.Method = "POST";
+                req.Timeout = 600;
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse()) { }
+            }
+            catch { }
+
+            Thread.Sleep(300);
+
+            // If a legacy v1.0 agent ignored /api/shutdown, terminate its powershell process cleanly
+            if (IsBackendRunning(port))
+            {
+                try
+                {
+                    ProcessStartInfo killPsi = new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = "-NoProfile -WindowStyle Hidden -Command \"Get-CimInstance Win32_Process -Filter \\\"Name='powershell.exe'\\\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*desktop-agent.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
+                    Process p = Process.Start(killPsi);
+                    if (p != null) p.WaitForExit(3000);
+                }
+                catch { }
+            }
         }
 
         static bool IsBackendRunning(int port)

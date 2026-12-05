@@ -11,6 +11,25 @@ export interface SystemSpecs {
   isAdmin: boolean;
   cpuName: string;
   totalMemoryGb: number;
+  agentVersion?: string;
+}
+
+export interface AdapterAdvancedProperty {
+  displayName: string;
+  displayValue: string;
+  validValues: string[];
+  registryKeyword: string;
+  registryValue: string;
+  recommendedValue?: string;
+  benefit?: string;
+  isOptimal?: boolean;
+}
+
+export interface AdapterDriverState {
+  adapterName: string;
+  adapterDescription: string;
+  allowPowerOff: boolean;
+  properties: AdapterAdvancedProperty[];
 }
 
 export interface NetworkAdapterInfo {

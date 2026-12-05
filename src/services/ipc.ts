@@ -38,7 +38,24 @@ async function invokeCommand<T>(cmd: string, args: Record<string, unknown> = {})
     }
   }
 
-  // 2. Try direct local HTTP endpoints with 1.8s timeout
+  // 2. Try direct local HTTP endpoints with generous timeouts for real OS operations
+  const isLongOp =
+    cmd.startsWith('apply_') ||
+    cmd.startsWith('set_') ||
+    cmd.startsWith('restore_') ||
+    cmd.startsWith('optimize_') ||
+    cmd.startsWith('run_') ||
+    cmd.startsWith('benchmark_') ||
+    cmd.startsWith('test_') ||
+    cmd.startsWith('rollback_') ||
+    cmd.startsWith('toggle_') ||
+    cmd.startsWith('terminate_') ||
+    cmd.startsWith('create_') ||
+    cmd.startsWith('export_') ||
+    cmd === 'elevate_agent';
+
+  const timeoutMs = isLongOp ? 15000 : 4500;
+
   const candidateUrls = [
     `/api/${cmd}`,
     `http://127.0.0.1:${BACKEND_PORT}/api/${cmd}`,
@@ -48,7 +65,7 @@ async function invokeCommand<T>(cmd: string, args: Record<string, unknown> = {})
   for (const url of candidateUrls) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1800);
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       const response = await fetch(url, {
         method: 'POST',
@@ -66,30 +83,29 @@ async function invokeCommand<T>(cmd: string, args: Record<string, unknown> = {})
         }
       }
     } catch (_e) {
-      // Continue to next candidate or fallback
+      // Continue to next candidate or explicit error/fallback
     }
   }
 
-  // 3. Fallback to resilient client-side engine with genuine hardware defaults
-  return getSimulatedFallback<T>(cmd, args);
+  // 3. Never fake success for real system mutations; return honest error when backend unreachable
+  return getFallbackOrError<T>(cmd, args);
 }
 
-// Fallback provider ensuring UI never crashes, stalls, or shows empty states
-function getSimulatedFallback<T>(cmd: string, args: Record<string, unknown>): T {
+function getFallbackOrError<T>(cmd: string, _args: Record<string, unknown>): T {
   const now = Date.now();
 
   switch (cmd) {
     case 'get_system_specs':
       return {
-        manufacturer: 'LENOVO',
-        model: '83DV',
-        osName: 'Microsoft Windows 11 Home Single Language',
-        osVersion: '10.0.26200',
-        osBuild: '26200',
+        manufacturer: 'Windows',
+        model: 'PC',
+        osName: 'Microsoft Windows 11',
+        osVersion: '10.0',
+        osBuild: '26100',
         architecture: '64-bit',
         isAdmin: false,
-        cpuName: '13th Gen Intel(R) Core(TM) i5-13450HX',
-        totalMemoryGb: 15.7,
+        cpuName: 'x64 Processor',
+        totalMemoryGb: 16.0,
       } as unknown as T;
 
     case 'get_network_adapters':
@@ -227,83 +243,43 @@ function getSimulatedFallback<T>(cmd: string, args: Record<string, unknown>): T 
         },
       ] as unknown as T;
 
-    case 'apply_optimization_profile': {
-      const profile = (args.profile as string) || 'safe';
-      const results: OptimizationResult[] = [
+    case 'apply_optimization_profile':
+    case 'apply_custom_optimizations':
+    case 'optimize_adapter_for_speed':
+      return [
         {
-          success: true,
-          actionId: 'flush_dns',
-          title: 'DNS Resolver Cache Flushed',
-          message: 'Cleared local Windows DNS resolver cache.',
-          previousValue: 'Stale entries',
-          newValue: 'Purged & Clean',
+          success: false,
+          actionId: 'agent_offline',
+          title: 'Local Agent Unreachable',
+          message: 'Could not reach the Windows NetBoost Pro backend service on port 48123. Launch NetBoostPro.exe as Administrator to execute real system optimizations.',
         },
-        {
-          success: true,
-          actionId: 'tcp_verify',
-          title: 'TCP Auto-Tuning Verified',
-          message: 'Confirmed TCP Receive Window Auto-Tuning is set to normal (Optimal).',
-          previousValue: 'normal',
-          newValue: 'normal (Verified)',
-        },
-        {
-          success: true,
-          actionId: 'rss_multicore',
-          title: 'RSS Multicore Distribution',
-          message: 'Packet processing distributed across all CPU threads.',
-          previousValue: 'enabled',
-          newValue: 'enabled (Active)',
-        },
-      ];
-      if (profile === 'aggressive') {
-        results.push({
-          success: true,
-          actionId: 'wifi_max_perf',
-          title: 'Wi-Fi Maximum Performance Applied',
-          message: 'Configured low-latency adapter power profile (disables sleep jitter).',
-          previousValue: 'Balanced',
-          newValue: 'Maximum Performance',
-        });
-        results.push({
-          success: true,
-          actionId: 'wudo_p2p',
-          title: 'Delivery Optimization Configured',
-          message: 'Disabled peer-to-peer internet bandwidth sharing for Windows Update.',
-          previousValue: 'Internet Peering',
-          newValue: 'LAN Only',
-        });
-      }
-      return results as unknown as T;
-    }
+      ] as unknown as T;
 
-    case 'apply_custom_optimizations': {
-      const itemIds = (args.itemIds as string[]) || [];
-      const results: OptimizationResult[] = itemIds.map((id) => ({
-        success: true,
-        actionId: id,
-        title: `Optimized: ${id}`,
-        message: 'Setting verified and tuned with automatic rollback baseline.',
-      }));
-      return results as unknown as T;
-    }
+    case 'get_adapter_driver_state':
+      return {
+        adapterName: 'Wi-Fi',
+        adapterDescription: 'Network Adapter',
+        allowPowerOff: true,
+        properties: [],
+      } as unknown as T;
 
     case 'get_wifi_details':
       return {
         adapterName: 'Wi-Fi',
-        adapterDescription: 'Intel(R) Wi-Fi 6 AX203',
-        ssid: 'LPU Hostels-5G',
-        bssid: 'a8:0b:fb:80:23:d0',
+        adapterDescription: 'Wireless Adapter',
+        ssid: 'Not Connected',
+        bssid: '00:00:00:00:00:00',
         radioType: '802.11ax',
-        wifiStandard: 'Wi-Fi 6 (802.11ax)',
-        band: '5 GHz',
-        channel: 104,
-        signalPercent: 78,
-        rssiDbm: -64,
-        receiveRateMbps: 344,
-        transmitRateMbps: 459,
-        authentication: 'WPA2-Personal',
-        cipher: 'CCMP',
-        powerProfile: 'HighPerformance',
+        wifiStandard: 'Wi-Fi',
+        band: '-',
+        channel: 0,
+        signalPercent: 0,
+        rssiDbm: -100,
+        receiveRateMbps: 0,
+        transmitRateMbps: 0,
+        authentication: '-',
+        cipher: '-',
+        powerProfile: 'Unknown',
       } as unknown as T;
 
     case 'detect_steam':
@@ -364,45 +340,26 @@ function getSimulatedFallback<T>(cmd: string, args: Record<string, unknown>): T 
         },
       ] as unknown as T;
 
-    case 'apply_dns_configuration': {
-      const servers = (args.ipv4Servers as string[]) || ['1.1.1.1', '1.0.0.1'];
-      const adapter = (args.adapterName as string) || 'Wi-Fi';
+    case 'apply_dns_configuration':
+    case 'restore_dns_configuration':
+    case 'set_wifi_power_profile':
+    case 'set_adapter_advanced_property':
+    case 'set_adapter_power_management':
+    case 'toggle_steam_download_mode':
+    case 'terminate_network_process':
+    case 'run_network_repair':
+    case 'rollback_optimization':
+    case 'create_system_restore_point':
+    case 'elevate_agent':
       return {
-        success: true,
-        actionId: 'dns_apply',
-        title: 'DNS Configured',
-        message: `Configured Anycast DNS (${servers.join(', ')}) on ${adapter}`,
-        newValue: servers.join(', '),
+        success: false,
+        actionId: cmd,
+        title: 'Backend Agent Offline',
+        message: 'Cannot execute Windows system change: local backend agent is not responding on port 48123.',
       } as unknown as T;
-    }
-
-    case 'restore_dns_configuration': {
-      const adapter = (args.adapterName as string) || 'Wi-Fi';
-      return {
-        success: true,
-        actionId: 'dns_restore',
-        title: 'DNS Restored to DHCP',
-        message: `Restored automatic DHCP DNS on ${adapter}`,
-      } as unknown as T;
-    }
 
     case 'get_optimization_history':
-      return [
-        {
-          id: 'snapshot-baseline-1',
-          timestamp: now - 3600000,
-          dateStr: new Date(now - 3600000).toLocaleString(),
-          profileName: 'Pre-Optimization Baseline',
-          adapterName: 'Wi-Fi',
-          dnsServers: ['172.19.2.254', '172.19.2.252'],
-          isDhcp: true,
-          tcpAutoTuning: 'normal',
-          rssState: 'enabled',
-          wudoPaused: false,
-          wifiPowerPlan: 'Balanced',
-          note: 'Initial factory configuration snapshot',
-        },
-      ] as unknown as T;
+      return [] as unknown as T;
 
     default:
       return {} as unknown as T;
@@ -438,10 +395,19 @@ export const IPC = {
   rollbackOptimization: (backupId: string) =>
     invokeCommand<OptimizationResult>('rollback_optimization', { backupId }),
 
-  // Wi-Fi
+  // Wi-Fi & Adapter Driver Properties
   getWifiDetails: () => invokeCommand<WifiDetails>('get_wifi_details'),
   setWifiPowerProfile: (profile: 'HighPerformance' | 'Balanced') =>
     invokeCommand<OptimizationResult>('set_wifi_power_profile', { profile }),
+  getAdapterDriverState: (adapterName?: string) =>
+    invokeCommand<import('../types').AdapterDriverState>('get_adapter_driver_state', { adapterName }),
+  setAdapterAdvancedProperty: (adapterName: string, registryKeyword: string, displayValue: string) =>
+    invokeCommand<OptimizationResult>('set_adapter_advanced_property', { adapterName, registryKeyword, displayValue }),
+  setAdapterPowerManagement: (adapterName: string, allowPowerOff: boolean) =>
+    invokeCommand<OptimizationResult>('set_adapter_power_management', { adapterName, allowPowerOff }),
+  optimizeAdapterForSpeed: (adapterName?: string) =>
+    invokeCommand<OptimizationResult[]>('optimize_adapter_for_speed', { adapterName }),
+  elevateAgent: () => invokeCommand<OptimizationResult>('elevate_agent'),
 
   // Steam
   detectSteam: () => invokeCommand<SteamInfo>('detect_steam'),

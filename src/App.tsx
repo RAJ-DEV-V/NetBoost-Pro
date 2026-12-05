@@ -23,6 +23,7 @@ import type {
   DnsConfig,
   DiagnosticTestItem,
   BackupRecord,
+  AdapterDriverState,
 } from './types';
 
 export function App() {
@@ -32,12 +33,14 @@ export function App() {
   const [refreshRate, setRefreshRate] = useState<number>(1000);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isOptimizing, setIsOptimizing] = useState<boolean>(false);
+  const [isRunningTests, setIsRunningTests] = useState<boolean>(false);
 
   // Core Data States
   const [systemSpecs, setSystemSpecs] = useState<SystemSpecs | null>(null);
   const [metrics, setMetrics] = useState<RealtimeMetrics | null>(null);
   const [adapters, setAdapters] = useState<NetworkAdapterInfo[]>([]);
   const [wifiDetails, setWifiDetails] = useState<WifiDetails | null>(null);
+  const [adapterDriverState, setAdapterDriverState] = useState<AdapterDriverState | null>(null);
   const [steamInfo, setSteamInfo] = useState<SteamInfo | null>(null);
   const [processes, setProcesses] = useState<ProcessNetworkItem[]>([]);
   const [dnsConfig, setDnsConfig] = useState<DnsConfig | null>(null);
@@ -45,23 +48,8 @@ export function App() {
   const [history, setHistory] = useState<BackupRecord[]>([]);
   const [optimizationItems, setOptimizationItems] = useState<OptimizationItem[]>([]);
 
-  // Persistent Speed History for Recharts graph
-  const [speedHistory, setSpeedHistory] = useState<SpeedHistoryPoint[]>(() => {
-    const initial: SpeedHistoryPoint[] = [];
-    const now = Date.now();
-    for (let i = 20; i >= 0; i--) {
-      const t = new Date(now - i * 1000);
-      const timeStr = t.toTimeString().split(' ')[0];
-      const down = 22.5 + Math.sin((now - i * 1000) / 2500) * 12 + (i % 3);
-      const up = 4.2 + Math.cos((now - i * 1000) / 3000) * 2;
-      initial.push({
-        timeStr,
-        downloadMbps: parseFloat(down.toFixed(2)),
-        uploadMbps: parseFloat(up.toFixed(2)),
-      });
-    }
-    return initial;
-  });
+  // Real-time Speed History (starts with clean zeroed baseline and populates from live Windows counters)
+  const [speedHistory, setSpeedHistory] = useState<SpeedHistoryPoint[]>([]);
 
   // Apply dark/light theme to HTML root
   useEffect(() => {
@@ -76,25 +64,29 @@ export function App() {
   const loadInitialData = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const [specs, adaps, wifi, steam, dns, diag, hist, items] = await Promise.all([
+      const [specs, adaps, wifi, driver, steam, dns, diag, hist, items, procs] = await Promise.all([
         IPC.getSystemSpecs(),
         IPC.getNetworkAdapters(),
         IPC.getWifiDetails(),
+        IPC.getAdapterDriverState(),
         IPC.detectSteam(),
         IPC.getDnsConfig(),
         IPC.runDiagnostics(),
         IPC.getOptimizationHistory(),
         IPC.getOptimizationItems(),
+        IPC.getNetworkProcesses(),
       ]);
 
       if (specs) setSystemSpecs(specs);
       if (adaps && adaps.length > 0) setAdapters(adaps);
       if (wifi) setWifiDetails(wifi);
+      if (driver) setAdapterDriverState(driver);
       if (steam) setSteamInfo(steam);
       if (dns) setDnsConfig(dns);
       if (diag && diag.length > 0) setDiagnostics(diag);
       if (hist) setHistory(hist);
       if (items && items.length > 0) setOptimizationItems(items);
+      if (procs) setProcesses(procs);
     } catch (err) {
       console.warn('Initial data load error:', err);
     } finally {
@@ -140,8 +132,7 @@ export function App() {
     setIsOptimizing(true);
     try {
       await IPC.applyOptimizationProfile('safe');
-      const hist = await IPC.getOptimizationHistory();
-      setHistory(hist);
+      await loadInitialData();
     } finally {
       setIsOptimizing(false);
     }
@@ -151,8 +142,7 @@ export function App() {
     setIsOptimizing(true);
     try {
       const results = await IPC.applyOptimizationProfile(profile);
-      const hist = await IPC.getOptimizationHistory();
-      setHistory(hist);
+      await loadInitialData();
       return results;
     } finally {
       setIsOptimizing(false);
@@ -163,8 +153,7 @@ export function App() {
     setIsOptimizing(true);
     try {
       const results = await IPC.applyCustomOptimizations(itemIds);
-      const hist = await IPC.getOptimizationHistory();
-      setHistory(hist);
+      await loadInitialData();
       return results;
     } finally {
       setIsOptimizing(false);
@@ -172,10 +161,111 @@ export function App() {
   };
 
   const handleRollback = async (backupId: string) => {
-    const res = await IPC.rollbackOptimization(backupId);
-    const hist = await IPC.getOptimizationHistory();
-    setHistory(hist);
-    return res;
+    setIsOptimizing(true);
+    try {
+      const res = await IPC.rollbackOptimization(backupId);
+      await loadInitialData();
+      return res;
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  const handleElevate = async () => {
+    await IPC.elevateAgent();
+    setTimeout(() => {
+      loadInitialData();
+    }, 1500);
+  };
+
+  const handleSetWifiPowerProfile = async (profile: 'HighPerformance' | 'Balanced') => {
+    setIsOptimizing(true);
+    try {
+      const res = await IPC.setWifiPowerProfile(profile);
+      const [wifi, driver, hist] = await Promise.all([
+        IPC.getWifiDetails(),
+        IPC.getAdapterDriverState(),
+        IPC.getOptimizationHistory(),
+      ]);
+      if (wifi) setWifiDetails(wifi);
+      if (driver) setAdapterDriverState(driver);
+      if (hist) setHistory(hist);
+      return res;
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  const handleChangeAdapterProp = async (adapterName: string, keyword: string, displayValue: string) => {
+    setIsOptimizing(true);
+    try {
+      const res = await IPC.setAdapterAdvancedProperty(adapterName, keyword, displayValue);
+      const [driver, hist] = await Promise.all([
+        IPC.getAdapterDriverState(adapterName),
+        IPC.getOptimizationHistory(),
+      ]);
+      if (driver) setAdapterDriverState(driver);
+      if (hist) setHistory(hist);
+      return res;
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  const handleTogglePowerOff = async (adapterName: string, allowPowerOff: boolean) => {
+    setIsOptimizing(true);
+    try {
+      const res = await IPC.setAdapterPowerManagement(adapterName, allowPowerOff);
+      const [driver, hist] = await Promise.all([
+        IPC.getAdapterDriverState(adapterName),
+        IPC.getOptimizationHistory(),
+      ]);
+      if (driver) setAdapterDriverState(driver);
+      if (hist) setHistory(hist);
+      return res;
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  const handleOptimizeAdapter = async (adapterName: string) => {
+    setIsOptimizing(true);
+    try {
+      const results = await IPC.optimizeAdapterForSpeed(adapterName);
+      await loadInitialData();
+      return results;
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  const handleToggleSteamDownloadMode = async (enable: boolean) => {
+    setIsOptimizing(true);
+    try {
+      const res = await IPC.toggleSteamDownloadMode(enable);
+      const [steam, wifi, hist] = await Promise.all([
+        IPC.getSteamMetrics(),
+        IPC.getWifiDetails(),
+        IPC.getOptimizationHistory(),
+      ]);
+      if (steam) setSteamInfo(steam);
+      if (wifi) setWifiDetails(wifi);
+      if (hist) setHistory(hist);
+      return res;
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  const handleRunDiagnostics = async () => {
+    setIsRunningTests(true);
+    try {
+      const res = await IPC.runDiagnostics();
+      if (res) setDiagnostics(res);
+      return res;
+    } finally {
+      setIsRunningTests(false);
+    }
   };
 
   const handleApplyDns = async (presetId: string, ipv4: string[], ipv6?: string[]) => {
@@ -226,6 +316,7 @@ export function App() {
           systemSpecs={systemSpecs}
           metrics={metrics}
           onRefresh={loadInitialData}
+          onElevate={handleElevate}
           isRefreshing={isRefreshing}
           theme={theme}
           onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -269,7 +360,15 @@ export function App() {
           {currentTab === 'wifi' && (
             <WifiTab
               wifiDetails={wifiDetails}
-              onSetPowerProfile={(profile) => IPC.setWifiPowerProfile(profile)}
+              driverState={adapterDriverState}
+              onSetPowerProfile={handleSetWifiPowerProfile}
+              onChangeProperty={handleChangeAdapterProp}
+              onTogglePowerOff={handleTogglePowerOff}
+              onOptimizeAdapter={handleOptimizeAdapter}
+              onRefreshDriverState={async () => {
+                const d = await IPC.getAdapterDriverState();
+                if (d) setAdapterDriverState(d);
+              }}
               isApplying={isOptimizing}
             />
           )}
@@ -277,7 +376,7 @@ export function App() {
           {currentTab === 'steam' && (
             <SteamTab
               steamInfo={steamInfo}
-              onToggleDownloadMode={(enable) => IPC.toggleSteamDownloadMode(enable)}
+              onToggleDownloadMode={handleToggleSteamDownloadMode}
               isToggling={isOptimizing}
             />
           )}
@@ -307,9 +406,13 @@ export function App() {
           {currentTab === 'diagnostics' && (
             <DiagnosticsTab
               diagnostics={diagnostics}
-              onRunDiagnostics={() => IPC.runDiagnostics()}
-              onRunRepair={(action) => IPC.runRepair(action)}
-              isRunningTests={false}
+              onRunDiagnostics={handleRunDiagnostics}
+              onRunRepair={async (action) => {
+                const res = await IPC.runRepair(action);
+                await loadInitialData();
+                return res;
+              }}
+              isRunningTests={isRunningTests}
               isRepairing={isOptimizing}
             />
           )}

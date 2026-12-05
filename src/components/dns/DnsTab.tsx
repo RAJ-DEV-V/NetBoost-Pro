@@ -250,8 +250,18 @@ export const DnsTab: React.FC<DnsTabProps> = ({
 
       {/* Action result banner */}
       {actionResult && (
-        <div className="p-4 rounded-xl bg-charcoal-850 border border-neon-green/40 text-xs text-neon-green flex items-center space-x-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div
+          className={`p-4 rounded-xl bg-charcoal-850 border text-xs flex items-center space-x-2 ${
+            actionResult.success
+              ? 'border-neon-green/40 text-neon-green'
+              : 'border-neon-red/40 text-neon-red'
+          }`}
+        >
+          {actionResult.success ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          )}
           <span>{actionResult.message}</span>
         </div>
       )}

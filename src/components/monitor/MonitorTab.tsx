@@ -114,7 +114,7 @@ export const MonitorTab: React.FC<MonitorTabProps> = ({
             <Globe className="w-4 h-4 text-neon-cyan" />
           </div>
           <div className="text-2xl font-bold font-mono text-white">
-            {formatBytes(metrics?.totalBytesReceived || 9284719280)}
+            {formatBytes(metrics?.totalBytesReceived ?? 0)}
           </div>
           <div className="text-[11px] text-slate-400 mt-1">Windows Interface Counters</div>
         </div>
@@ -125,7 +125,7 @@ export const MonitorTab: React.FC<MonitorTabProps> = ({
             <Radio className="w-4 h-4 text-neon-green" />
           </div>
           <div className="text-2xl font-bold font-mono text-white flex items-baseline space-x-1.5">
-            <span>{activeAdapter?.linkSpeedMbps || 195}</span>
+            <span>{activeAdapter?.linkSpeedMbps ?? 0}</span>
             <span className="text-xs text-neon-green font-bold">Mbps</span>
           </div>
           <div className="text-[11px] text-slate-400 mt-1">Negotiated Physical Rate</div>

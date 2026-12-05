@@ -5,7 +5,7 @@ import {
   RefreshCw,
   Sun,
   Moon,
-  CheckCircle2,
+  ShieldAlert,
   AlertTriangle,
 } from 'lucide-react';
 import type { SystemSpecs, RealtimeMetrics } from '../../types';
@@ -14,6 +14,7 @@ interface HeaderProps {
   systemSpecs: SystemSpecs | null;
   metrics: RealtimeMetrics | null;
   onRefresh: () => void;
+  onElevate?: () => void;
   isRefreshing: boolean;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
@@ -23,11 +24,12 @@ export const Header: React.FC<HeaderProps> = ({
   systemSpecs,
   metrics,
   onRefresh,
+  onElevate,
   isRefreshing,
   theme,
   onToggleTheme,
 }) => {
-  const isOnline = (metrics?.totalBytesReceived || 0) > 0;
+  const isOnline = (metrics?.totalBytesReceived || 0) > 0 || (metrics?.currentLatencyMs || 0) > 0;
 
   return (
     <header className="h-16 bg-charcoal-900/90 border-b border-charcoal-800 px-6 flex items-center justify-between select-none shrink-0 backdrop-blur-md sticky top-0 z-20">
@@ -60,8 +62,19 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Right Controls: Connectivity Status, Refresh, Theme */}
-      <div className="flex items-center space-x-4">
+      {/* Right Controls: Admin Elevation, Connectivity Status, Refresh, Theme */}
+      <div className="flex items-center space-x-3">
+        {systemSpecs && !systemSpecs.isAdmin && onElevate && (
+          <button
+            onClick={onElevate}
+            title="Restart backend service with Administrator privileges to edit DNS, TCP, and Adapter Driver settings"
+            className="flex items-center space-x-1.5 px-3 py-1 rounded-full bg-neon-amber/15 hover:bg-neon-amber/25 border border-neon-amber/40 text-neon-amber text-xs font-bold transition-all active:scale-95"
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span>Elevate Admin</span>
+          </button>
+        )}
+
         {/* Connectivity Status Pill */}
         <div className="flex items-center space-x-2 px-3 py-1 rounded-full bg-charcoal-850 border border-charcoal-700/80">
           {isOnline ? (
@@ -72,7 +85,7 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
               <span className="text-xs font-semibold text-slate-200">Online</span>
               <span className="text-[11px] text-slate-400 font-mono">
-                {metrics?.currentLatencyMs || 20}ms
+                {metrics?.currentLatencyMs && metrics.currentLatencyMs > 0 ? `${metrics.currentLatencyMs}ms` : 'ICMP Filtered'}
               </span>
             </>
           ) : (

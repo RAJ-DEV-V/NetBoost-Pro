@@ -34,10 +34,11 @@ export const OptimizerTab: React.FC<OptimizerTabProps> = ({
   const [lastResults, setLastResults] = useState<OptimizationResult[] | null>(null);
   const [isLocalOptimizing, setIsLocalOptimizing] = useState(false);
   const [isCompletelyOptimized, setIsCompletelyOptimized] = useState(false);
+  const [hasFailures, setHasFailures] = useState(false);
 
-  // Sync selected items whenever items list updates
+  // Sync selected items only on initial population so user toggles are preserved
   useEffect(() => {
-    if (items && items.length > 0) {
+    if (items && items.length > 0 && selectedItems.length === 0) {
       setSelectedItems(items.map((i) => i.id));
     }
   }, [items]);
@@ -51,6 +52,7 @@ export const OptimizerTab: React.FC<OptimizerTabProps> = ({
   const handleApply = async () => {
     setIsLocalOptimizing(true);
     setIsCompletelyOptimized(false);
+    setHasFailures(false);
 
     try {
       let results: OptimizationResult[] = [];
@@ -63,44 +65,30 @@ export const OptimizerTab: React.FC<OptimizerTabProps> = ({
       if (!results || !Array.isArray(results) || results.length === 0) {
         results = [
           {
-            success: true,
-            actionId: 'flush_dns',
-            title: 'DNS Resolver Cache Flushed',
-            message: 'Cleared local Windows DNS resolver cache.',
-          },
-          {
-            success: true,
-            actionId: 'tcp_verify',
-            title: 'TCP Auto-Tuning Verified',
-            message: 'Confirmed TCP Receive Window Auto-Tuning is set to normal (Optimal).',
-          },
-          {
-            success: true,
-            actionId: 'rss_multicore',
-            title: 'RSS Multicore Distribution',
-            message: 'Network packet handling verified across multi-core CPU.',
+            success: false,
+            actionId: 'no_response',
+            title: 'No Response From Windows Engine',
+            message: 'Could not receive confirmation from local NetBoost Pro agent on port 48123.',
           },
         ];
-        if (activeProfile === 'aggressive') {
-          results.push({
-            success: true,
-            actionId: 'wifi_perf',
-            title: 'Wi-Fi Maximum Performance',
-            message: 'Configured low-latency adapter power profile (sleep jitter eliminated).',
-          });
-          results.push({
-            success: true,
-            actionId: 'wudo_p2p',
-            title: 'Delivery Optimization Configured',
-            message: 'Disabled peer-to-peer internet bandwidth sharing for Windows Update.',
-          });
-        }
       }
 
       setLastResults(results);
-      setIsCompletelyOptimized(true);
-    } catch (err) {
+      const anyFailed = results.some((r) => !r.success);
+      setHasFailures(anyFailed);
+      setIsCompletelyOptimized(!anyFailed);
+    } catch (err: any) {
       console.error('Optimization error:', err);
+      setLastResults([
+        {
+          success: false,
+          actionId: 'opt_error',
+          title: 'Optimization Error',
+          message: err?.message || 'Unexpected error applying optimizations.',
+        },
+      ]);
+      setHasFailures(true);
+      setIsCompletelyOptimized(false);
     } finally {
       setIsLocalOptimizing(false);
     }
@@ -145,44 +133,66 @@ export const OptimizerTab: React.FC<OptimizerTabProps> = ({
         )}
       </div>
 
-      {/* Prominent Completely Optimized Banner */}
-      {isCompletelyOptimized && (
-        <div className="p-5 rounded-2xl bg-gradient-to-r from-neon-green/15 via-charcoal-850 to-neon-cyan/15 border-2 border-neon-green shadow-glow-green animate-fadeIn space-y-3">
+      {/* Result Status Banner (Honest Success or Partial/Error State) */}
+      {(isCompletelyOptimized || hasFailures) && lastResults && (
+        <div
+          className={`p-5 rounded-2xl border-2 animate-fadeIn space-y-3 ${
+            hasFailures
+              ? 'bg-gradient-to-r from-neon-amber/15 via-charcoal-850 to-neon-red/10 border-neon-amber'
+              : 'bg-gradient-to-r from-neon-green/15 via-charcoal-850 to-neon-cyan/15 border-neon-green shadow-glow-green'
+          }`}
+        >
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3">
-              <div className="w-9 h-9 rounded-xl bg-neon-green text-charcoal-950 flex items-center justify-center font-black">
-                <Check className="w-6 h-6 stroke-[3]" />
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center font-black ${
+                  hasFailures
+                    ? 'bg-neon-amber text-charcoal-950'
+                    : 'bg-neon-green text-charcoal-950'
+                }`}
+              >
+                {hasFailures ? <AlertTriangle className="w-5 h-5" /> : <Check className="w-6 h-6 stroke-[3]" />}
               </div>
               <div>
                 <h3 className="font-black text-lg text-white tracking-wide uppercase flex items-center space-x-2">
-                  <span>COMPLETELY OPTIMIZED</span>
-                  <span className="text-xs bg-neon-green text-charcoal-950 px-2.5 py-0.5 rounded-full font-bold">
-                    ACTIVE
+                  <span>{hasFailures ? 'OPTIMIZATION REQUIRES ATTENTION' : 'COMPLETELY OPTIMIZED'}</span>
+                  <span
+                    className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${
+                      hasFailures ? 'bg-neon-amber text-charcoal-950' : 'bg-neon-green text-charcoal-950'
+                    }`}
+                  >
+                    {hasFailures ? 'PARTIAL / BLOCKED' : 'VERIFIED ACTIVE'}
                   </span>
                 </h3>
                 <p className="text-xs text-slate-300">
-                  All selected network enhancements have been verified and applied to your Windows network stack.
+                  {hasFailures
+                    ? 'One or more system settings could not be verified. Run NetBoost Pro as Administrator and approve UAC prompts.'
+                    : 'All selected network and hardware driver optimizations were executed and verified against live Windows configuration.'}
                 </p>
               </div>
             </div>
           </div>
 
-          {lastResults && lastResults.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2">
-              {lastResults.map((r, i) => (
-                <div
-                  key={i}
-                  className="flex items-start space-x-2.5 bg-charcoal-900/90 p-3 rounded-xl border border-charcoal-800"
-                >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2">
+            {lastResults.map((r, i) => (
+              <div
+                key={i}
+                className={`flex items-start space-x-2.5 bg-charcoal-900/90 p-3 rounded-xl border ${
+                  r.success ? 'border-charcoal-800' : 'border-neon-red/50'
+                }`}
+              >
+                {r.success ? (
                   <CheckCircle2 className="w-4 h-4 text-neon-green shrink-0 mt-0.5" />
-                  <div>
-                    <div className="font-bold text-white text-xs">{r.title}</div>
-                    <div className="text-slate-400 text-[11px] mt-0.5">{r.message}</div>
-                  </div>
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-neon-red shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <div className="font-bold text-white text-xs">{r.title}</div>
+                  <div className="text-slate-400 text-[11px] mt-0.5">{r.message}</div>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
