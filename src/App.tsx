@@ -60,33 +60,39 @@ export function App() {
     }
   }, [theme]);
 
-  // Initial Data Fetch
+  // Initial Data Fetch (staged cleanly so single-threaded local agent never queues up)
   const loadInitialData = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const [specs, adaps, wifi, driver, steam, dns, diag, hist, items, procs] = await Promise.all([
-        IPC.getSystemSpecs(),
-        IPC.getNetworkAdapters(),
-        IPC.getWifiDetails(),
-        IPC.getAdapterDriverState(),
-        IPC.detectSteam(),
-        IPC.getDnsConfig(),
-        IPC.runDiagnostics(),
-        IPC.getOptimizationHistory(),
-        IPC.getOptimizationItems(),
-        IPC.getNetworkProcesses(),
-      ]);
-
+      const specs = await IPC.getSystemSpecs();
       if (specs) setSystemSpecs(specs);
+
+      const adaps = await IPC.getNetworkAdapters();
       if (adaps && adaps.length > 0) setAdapters(adaps);
-      if (wifi) setWifiDetails(wifi);
-      if (driver) setAdapterDriverState(driver);
-      if (steam) setSteamInfo(steam);
-      if (dns) setDnsConfig(dns);
-      if (diag && diag.length > 0) setDiagnostics(diag);
-      if (hist) setHistory(hist);
+
+      const items = await IPC.getOptimizationItems();
       if (items && items.length > 0) setOptimizationItems(items);
-      if (procs) setProcesses(procs);
+
+      const dns = await IPC.getDnsConfig();
+      if (dns) setDnsConfig(dns);
+
+      const hist = await IPC.getOptimizationHistory();
+      if (Array.isArray(hist)) setHistory(hist);
+
+      const wifi = await IPC.getWifiDetails();
+      if (wifi) setWifiDetails(wifi);
+
+      const driver = await IPC.getAdapterDriverState();
+      if (driver) setAdapterDriverState(driver);
+
+      const steam = await IPC.detectSteam();
+      if (steam) setSteamInfo(steam);
+
+      const procs = await IPC.getNetworkProcesses();
+      if (Array.isArray(procs)) setProcesses(procs);
+
+      const diag = await IPC.runDiagnostics();
+      if (Array.isArray(diag) && diag.length > 0) setDiagnostics(diag);
     } catch (err) {
       console.warn('Initial data load error:', err);
     } finally {

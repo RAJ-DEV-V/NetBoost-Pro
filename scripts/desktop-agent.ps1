@@ -28,6 +28,30 @@ $script:CachedPacketLoss = 0
 $script:LastLatencyCheck = [DateTime]::MinValue
 $script:SteamDownloadMode = $false
 $script:ThrottledPids = @()
+$script:PerfProcCache = @{}
+$script:LastPerfProcFetch = [DateTime]::MinValue
+
+function ConvertTo-SafeJsonArray($items) {
+    $arr = @($items | Where-Object { $_ -ne $null })
+    if ($arr.Count -eq 0) { return "[]" }
+    if ($arr.Count -eq 1) { return ("[" + ($arr[0] | ConvertTo-Json -Depth 6) + "]") }
+    return ($arr | ConvertTo-Json -Depth 6)
+}
+
+function Get-PerfProcCachedMap {
+    $now = [DateTime]::UtcNow
+    if (($now - $script:LastPerfProcFetch).TotalSeconds -ge 3 -or $script:PerfProcCache.Count -eq 0) {
+        $map = @{}
+        try {
+            Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name != '_Total' AND Name != 'Idle'" -ErrorAction SilentlyContinue | ForEach-Object {
+                $map[[int]$_.IDProcess] = $_
+            }
+        } catch {}
+        $script:PerfProcCache = $map
+        $script:LastPerfProcFetch = $now
+    }
+    return $script:PerfProcCache
+}
 
 function Test-IsAdministrator {
     try {
@@ -1029,14 +1053,16 @@ function Get-SteamDetails {
         }
     }
 
-    # Real Steam disk write & network activity from Windows PerfFormattedData
+    # Real Steam disk write & network activity from cached Windows PerfFormattedData
     $steamDiskBps = 0
     $steamNetBps = 0
     try {
-        $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name LIKE 'steam%'" -ErrorAction SilentlyContinue
-        foreach ($p in $perf) {
-            $steamDiskBps += [int64]$p.IOWriteBytesPersec
-            $steamNetBps += [int64]$p.IOOtherBytesPersec
+        $perfMap = Get-PerfProcCachedMap
+        foreach ($p in $perfMap.Values) {
+            if ($p.Name -like "steam*") {
+                $steamDiskBps += [int64]$p.IOWriteBytesPersec
+                $steamNetBps += [int64]$p.IOOtherBytesPersec
+            }
         }
     } catch {}
 
@@ -1160,13 +1186,8 @@ function Get-ProcessList {
     $allProcs = @{}
     Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $allProcs[$_.Id] = $_ }
 
-    # Real per-process I/O counters (no fabricated numbers)
-    $perfMap = @{}
-    try {
-        Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "Name != '_Total' AND Name != 'Idle'" -ErrorAction SilentlyContinue | ForEach-Object {
-            $perfMap[[int]$_.IDProcess] = $_
-        }
-    } catch {}
+    # Real per-process I/O counters (cached 3s to prevent WMI queue buildup)
+    $perfMap = Get-PerfProcCachedMap
 
     $result = @()
     foreach ($g in $grouped) {
@@ -1466,7 +1487,7 @@ function Save-BackupRecord($profileName, $note, $extraAdapterChanges) {
         $historyList = @($record)
         if (Test-Path $HistoryFile) {
             $content = Get-Content $HistoryFile -Raw -ErrorAction SilentlyContinue
-            if (![string]::IsNullOrWhiteSpace($content) -and $content.Trim().StartsWith("[")) {
+            if (![string]::IsNullOrWhiteSpace($content) -and ($content.Trim().StartsWith("[") -or $content.Trim().StartsWith("{"))) {
                 try {
                     $existing = $content | ConvertFrom-Json
                     if ($existing) {
@@ -1475,7 +1496,7 @@ function Save-BackupRecord($profileName, $note, $extraAdapterChanges) {
                 } catch {}
             }
         }
-        $json = $historyList | ConvertTo-Json -Depth 6
+        $json = ConvertTo-SafeJsonArray $historyList
         $json | Set-Content $HistoryFile -Force -ErrorAction SilentlyContinue
         return $record
     } catch {
@@ -1746,12 +1767,22 @@ function Apply-RealCustomOptimizations($itemIds) {
                 }
             }
             "tcp_autotuning" {
-                $r = Invoke-ElevatedCommandBlock "netsh int tcp set global autotuninglevel=normal"
-                $results += @{ success = $r.success; actionId = $id; title = "TCP Auto-Tuning"; message = if ($r.success) { "TCP Auto-Tuning set to 'normal'." } else { $r.error } }
+                $curAt = ((netsh int tcp show global 2>$null) | Select-String "Receive Window Auto-Tuning Level\s*:\s*(\w+)").Matches[0].Groups[1].Value.Trim()
+                if ($curAt -eq "normal") {
+                    $results += @{ success = $true; actionId = $id; title = "TCP Auto-Tuning Verified"; message = "Confirmed TCP Receive Window Auto-Tuning is set to 'normal'." }
+                } else {
+                    $r = Invoke-ElevatedCommandBlock "netsh int tcp set global autotuninglevel=normal"
+                    $results += @{ success = $r.success; actionId = $id; title = "TCP Auto-Tuning"; message = if ($r.success) { "TCP Auto-Tuning set to 'normal'." } else { $r.error } }
+                }
             }
             "rss_verification" {
-                $r = Invoke-ElevatedCommandBlock "netsh int tcp set global rss=enabled"
-                $results += @{ success = $r.success; actionId = $id; title = "RSS Multicore"; message = if ($r.success) { "Receive-Side Scaling enabled." } else { $r.error } }
+                $curRss = ((netsh int tcp show global 2>$null) | Select-String "Receive-Side Scaling State\s*:\s*(\w+)").Matches[0].Groups[1].Value.Trim()
+                if ($curRss -eq "enabled") {
+                    $results += @{ success = $true; actionId = $id; title = "RSS Multicore Verified"; message = "Confirmed Receive-Side Scaling (RSS) is 'enabled'." }
+                } else {
+                    $r = Invoke-ElevatedCommandBlock "netsh int tcp set global rss=enabled"
+                    $results += @{ success = $r.success; actionId = $id; title = "RSS Multicore"; message = if ($r.success) { "Receive-Side Scaling enabled." } else { $r.error } }
+                }
             }
             "adapter_speed_props" {
                 $results += (Optimize-AdapterPropertiesBatch $adapName)
@@ -1933,7 +1964,7 @@ while ($listener.IsListening -and !$shouldExit) {
                 $outputObj = Get-HardwareSpecs
             }
             "/api/get_network_adapters" {
-                $outputObj = Get-AdaptersList
+                $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray (Get-AdaptersList)) }
             }
             "/api/get_realtime_metrics" {
                 $outputObj = Get-LiveMetrics
@@ -1945,7 +1976,7 @@ while ($listener.IsListening -and !$shouldExit) {
                 $outputObj = Get-DnsDetails $params.adapterName
             }
             "/api/benchmark_dns_servers" {
-                $outputObj = Benchmark-DnsServers
+                $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray (Benchmark-DnsServers)) }
             }
             "/api/apply_dns_configuration" {
                 $adap = if ($params.adapterName) { $params.adapterName } else { (Get-PrimaryAdapter).Name }
@@ -2016,7 +2047,7 @@ while ($listener.IsListening -and !$shouldExit) {
                     }
                 }
                 Save-BackupRecord "Adapter Speed Tune ($adap)" "Full NIC driver & power baseline before download optimization" $bk | Out-Null
-                $outputObj = Optimize-AdapterPropertiesBatch $adap
+                $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray (Optimize-AdapterPropertiesBatch $adap)) }
             }
             "/api/detect_steam" {
                 $outputObj = Get-SteamDetails
@@ -2028,36 +2059,37 @@ while ($listener.IsListening -and !$shouldExit) {
                 $outputObj = Toggle-SteamDownloadModeReal ([bool]$params.enable)
             }
             "/api/get_network_processes" {
-                $outputObj = Get-ProcessList
+                $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray (Get-ProcessList)) }
             }
             "/api/terminate_network_process" {
                 $outputObj = Terminate-RealProcess ([int]$params.pid)
             }
             "/api/run_diagnostics" {
-                $outputObj = Run-AllDiagnostics
+                $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray (Run-AllDiagnostics)) }
             }
             "/api/run_network_repair" {
                 $outputObj = Run-RealNetworkRepair $params.action
             }
             "/api/get_optimization_items" {
-                $outputObj = Get-RealOptimizationItems
+                $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray (Get-RealOptimizationItems)) }
             }
             "/api/apply_optimization_profile" {
-                $outputObj = Apply-RealOptimizations $params.profile
+                $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray (Apply-RealOptimizations $params.profile)) }
             }
             "/api/apply_custom_optimizations" {
-                $outputObj = Apply-RealCustomOptimizations $params.itemIds
+                $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray (Apply-RealCustomOptimizations $params.itemIds)) }
             }
             "/api/get_optimization_history" {
                 if (Test-Path $HistoryFile) {
                     $content = Get-Content $HistoryFile -Raw -ErrorAction SilentlyContinue
-                    if ($content -and $content.Trim().StartsWith("[")) {
-                        $outputObj = $content | ConvertFrom-Json
+                    if (![string]::IsNullOrWhiteSpace($content) -and ($content.Trim().StartsWith("[") -or $content.Trim().StartsWith("{"))) {
+                        $parsed = $content | ConvertFrom-Json
+                        $outputObj = @{ __rawJson = (ConvertTo-SafeJsonArray $parsed) }
                     } else {
-                        $outputObj = @()
+                        $outputObj = @{ __rawJson = "[]" }
                     }
                 } else {
-                    $outputObj = @()
+                    $outputObj = @{ __rawJson = "[]" }
                 }
             }
             "/api/rollback_optimization" {

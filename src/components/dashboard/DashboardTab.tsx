@@ -140,9 +140,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           </div>
           <div className="flex items-baseline space-x-2">
             <span className="text-3xl font-black text-white font-mono tracking-tight">
-              {metrics?.currentLatencyMs || 24}
+              {metrics?.currentLatencyMs && metrics.currentLatencyMs > 0 ? metrics.currentLatencyMs : '--'}
             </span>
-            <span className="text-sm font-bold text-neon-green font-mono">ms</span>
+            <span className="text-sm font-bold text-neon-green font-mono">
+              {metrics?.currentLatencyMs && metrics.currentLatencyMs > 0 ? 'ms' : 'ICMP Blocked'}
+            </span>
           </div>
           <div className="flex items-center justify-between mt-3 text-xs text-slate-400 border-t border-charcoal-800 pt-2 font-mono">
             <span>Packet Loss:</span>

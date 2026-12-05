@@ -30,12 +30,14 @@ export const ProcessesTab: React.FC<ProcessesTabProps> = ({
   const [confirmPid, setConfirmPid] = useState<number | null>(null);
   const [actionResult, setActionResult] = useState<OptimizationResult | null>(null);
 
-  const filtered = processes
+  const safeProcesses = Array.isArray(processes) ? processes : [];
+  const filtered = safeProcesses
+    .filter((p) => p && typeof p.name === 'string' && p.pid !== undefined)
     .filter((p) => p.name.toLowerCase().includes(search.toLowerCase()) || p.pid.toString().includes(search))
     .sort((a, b) => {
-      if (sortBy === 'connections') return b.connectionsCount - a.connectionsCount;
-      if (sortBy === 'memory') return b.memoryMb - a.memoryMb;
-      return b.downloadRateBps - a.downloadRateBps;
+      if (sortBy === 'connections') return (b.connectionsCount || 0) - (a.connectionsCount || 0);
+      if (sortBy === 'memory') return (b.memoryMb || 0) - (a.memoryMb || 0);
+      return (b.downloadRateBps || 0) - (a.downloadRateBps || 0);
     });
 
   const openTaskManager = () => {

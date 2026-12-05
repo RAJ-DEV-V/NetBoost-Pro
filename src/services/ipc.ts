@@ -54,13 +54,23 @@ async function invokeCommand<T>(cmd: string, args: Record<string, unknown> = {})
     cmd.startsWith('export_') ||
     cmd === 'elevate_agent';
 
-  const timeoutMs = isLongOp ? 15000 : 4500;
+  const timeoutMs = isLongOp ? 15000 : 10000;
 
-  const candidateUrls = [
-    `/api/${cmd}`,
-    `http://127.0.0.1:${BACKEND_PORT}/api/${cmd}`,
-    `http://localhost:${BACKEND_PORT}/api/${cmd}`,
-  ];
+  // When served directly by the local desktop agent (http://127.0.0.1:<port>/),
+  // ONLY talk to same-origin /api/ so we never cross-talk to a stale instance on another port.
+  const isHostedByAgent =
+    typeof window !== 'undefined' &&
+    window.location.protocol.startsWith('http') &&
+    window.location.port !== '5173' &&
+    window.location.port !== '1420';
+
+  const candidateUrls = isHostedByAgent
+    ? [`/api/${cmd}`]
+    : [
+        `/api/${cmd}`,
+        `http://127.0.0.1:${BACKEND_PORT}/api/${cmd}`,
+        `http://localhost:${BACKEND_PORT}/api/${cmd}`,
+      ];
 
   for (const url of candidateUrls) {
     try {
@@ -359,6 +369,8 @@ function getFallbackOrError<T>(cmd: string, _args: Record<string, unknown>): T {
       } as unknown as T;
 
     case 'get_optimization_history':
+    case 'get_network_processes':
+    case 'run_diagnostics':
       return [] as unknown as T;
 
     default:

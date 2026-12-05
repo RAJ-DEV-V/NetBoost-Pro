@@ -100,10 +100,10 @@ export const HistoryTab: React.FC<HistoryTabProps> = ({
       <div className="glass-panel rounded-2xl p-6 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-charcoal-800">
           <h3 className="font-bold text-white text-base">Configuration Snapshots Log</h3>
-          <span className="text-xs text-slate-400">{history.length} snapshots recorded</span>
+          <span className="text-xs text-slate-400">{Array.isArray(history) ? history.length : 0} snapshots recorded</span>
         </div>
 
-        {history.length > 0 ? (
+        {Array.isArray(history) && history.length > 0 ? (
           <div className="space-y-4">
             {history.map((record) => (
               <div
